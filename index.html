@@ -1,1 +1,210 @@
 
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudyNexus</title>
+<style>
+  body { font-family: sans-serif; background:#f6f3ee; margin:0; padding:20px; color:#111; }
+  h1 { font-size:22px; }
+  .tabs button { padding:8px 12px; border:0; background:none; font-size:15px; }
+  .tabs button.on { border-bottom:2px solid #c0392b; font-weight:bold; }
+  #time { font-size:72px; font-weight:bold; margin:30px 0; font-family:monospace; }
+  .btn { background:#c0392b; color:#fff; border:0; padding:12px 20px; border-radius:6px; font-size:16px; }
+  .btn.g { background:#ddd; color:#111; }
+  #log div { padding:6px 0; border-bottom:1px solid #ddd; font-size:14px; }
+  .task { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid #ddd; }
+  .task.done span { text-decoration:line-through; color:#888; }
+  .task span { flex:1; }
+  .task button { border:0; background:none; font-size:18px; color:#c0392b; }
+  #tin { padding:10px; border:1px solid #ccc; border-radius:6px; font-size:16px; width:60%; }
+  textarea { width:100%; height:120px; padding:10px; border:1px solid #ccc; border-radius:6px; font-size:14px; box-sizing:border-box; }
+  .ms { margin-top:14px; font-weight:bold; }
+  .topic { display:flex; align-items:center; gap:10px; padding:6px 0; }
+  .topic.done span { text-decoration:line-through; color:#888; }
+  .bar { height:8px; background:#ddd; border-radius:4px; margin:8px 0; }
+  .bar div { height:8px; background:#c0392b; border-radius:4px; }
+  .page { display:none; }
+  .page.show { display:block; }
+  .nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff; border-top:1px solid #ddd; }
+  .nav button { flex:1; padding:14px 0; border:0; background:none; font-size:15px; }
+  .nav button.on { color:#c0392b; font-weight:bold; border-top:2px solid #c0392b; }
+  body { padding-bottom:70px; }
+</style>
+  <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#c0392b">
+</head>
+<body>
+<h1>StudyNexus</h1>
+
+<div class="page show" id="p-timer">
+<div class="tabs">
+  <button id="t-focus" class="on" onclick="setMode('focus')">Focus</button>
+  <button id="t-pomo" onclick="setMode('pomo')">Pomodoro</button>
+  <button id="t-cont" onclick="setMode('cont')">Continuous</button>
+</div>
+<div id="time">25:00</div>
+<button class="btn" id="start" onclick="toggle()">Start</button>
+<button class="btn g" onclick="add5()">+5 min</button>
+<button class="btn g" onclick="resetT()">Reset</button>
+</div>
+
+<div class="page" id="p-today">
+  <h3>Today's Plan</h3>
+<input id="tin" placeholder="নতুন টাস্ক লিখুন">
+<button class="btn" onclick="addTask()">Add</button>
+<div id="tasks"></div>
+</div>
+
+<div class="page" id="p-road">
+<h3>Roadmap</h3>
+<textarea id="md" placeholder="এখানে Markdown রোডম্যাপ পেস্ট করুন"></textarea>
+<button class="btn" onclick="buildRoadmap()">Build</button>
+<div id="road"></div>
+</div>
+
+<div class="page" id="p-sess">
+<h3>Sessions</h3>
+<div id="log"></div>
+</div>
+
+<div class="nav">
+  <button id="n-timer" class="on" onclick="go('timer')">Timer</button>
+  <button id="n-today" onclick="go('today')">Today</button>
+  <button id="n-road" onclick="go('road')">Roadmap</button>
+  <button id="n-sess" onclick="go('sess')">Sessions</button>
+</div>
+
+<script>
+let mode='focus', total=25*60, left=total, elapsed=0, timer=null;
+const el=id=>document.getElementById(id);
+
+function fmt(s){const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');}
+function show(){el('time').textContent = mode==='cont' ? fmt(elapsed) : fmt(left);}
+
+function setMode(m){
+  stop(); mode=m;
+  ['focus','pomo','cont'].forEach(k=>el('t-'+k).className='');
+  el('t-'+(m==='focus'?'focus':m==='pomo'?'pomo':'cont')).className='on';
+  total = m==='pomo' ? 25*60 : 25*60;
+  left=total; elapsed=0; show();
+}
+
+function toggle(){ timer ? finish() : begin(); }
+
+function begin(){
+  el('start').textContent='Stop';
+  timer=setInterval(()=>{
+    elapsed++;
+    if(mode!=='cont'){ left--; if(left<=0){ finish(true); return; } }
+    show();
+  },1000);
+}
+
+function stop(){ clearInterval(timer); timer=null; el('start').textContent='Start'; }
+
+function finish(done){
+  stop();
+  if(elapsed>=60) saveSession(elapsed);
+  if(done) alert('সেশন শেষ!');
+  left=total; elapsed=0; show();
+}
+
+function add5(){ left+=300; total+=300; show(); }
+function resetT(){ stop(); left=total; elapsed=0; show(); }
+
+function saveSession(sec){
+  const list=JSON.parse(localStorage.getItem('sessions')||'[]');
+  list.unshift({mode, sec, at:new Date().toLocaleString()});
+  localStorage.setItem('sessions',JSON.stringify(list));
+  renderLog();
+}
+
+function renderLog(){
+  const list=JSON.parse(localStorage.getItem('sessions')||'[]');
+  el('log').innerHTML=list.slice(0,20).map(s=>
+    `<div>${s.at} · ${s.mode} · ${Math.floor(s.sec/60)} মিনিট ${s.sec%60} সেকেন্ড</div>`).join('');
+}
+function getTasks(){ return JSON.parse(localStorage.getItem('tasks')||'[]'); }
+function setTasks(l){ localStorage.setItem('tasks',JSON.stringify(l)); renderTasks(); }
+
+function addTask(){
+  const v=el('tin').value.trim();
+  if(!v) return;
+  const l=getTasks();
+  l.push({id:Date.now(), text:v, done:false});
+  el('tin').value='';
+  setTasks(l);
+}
+
+function toggleTask(id){
+  setTasks(getTasks().map(t=>t.id===id?{...t,done:!t.done}:t));
+}
+
+function delTask(id){
+  setTasks(getTasks().filter(t=>t.id!==id));
+}
+
+function renderTasks(){
+  el('tasks').innerHTML=getTasks().map(t=>
+    `<div class="task ${t.done?'done':''}">
+      <input type="checkbox" ${t.done?'checked':''} onchange="toggleTask(${t.id})">
+      <span>${t.text}</span>
+      <button onclick="delTask(${t.id})">✕</button>
+    </div>`).join('');
+}
+renderTasks();
+ function getRoad(){ return JSON.parse(localStorage.getItem('road')||'null'); }
+function setRoad(r){ localStorage.setItem('road',JSON.stringify(r)); renderRoad(); }
+
+function buildRoadmap(){
+  const lines=el('md').value.split('\n');
+  const r={title:'Roadmap', ms:[]};
+  lines.forEach(l=>{
+    l=l.trim();
+    if(l.startsWith('## ')) r.ms.push({name:l.slice(3), topics:[]});
+    else if(l.startsWith('# ')) r.title=l.slice(2);
+    else if(/^[-*] /.test(l) && r.ms.length) r.ms[r.ms.length-1].topics.push({text:l.slice(2), done:false});
+  });
+  if(!r.ms.length){ alert('কোনো milestone পাওয়া যায়নি'); return; }
+  el('md').value='';
+  setRoad(r);
+}
+
+function toggleTopic(m,t){
+  const r=getRoad();
+  r.ms[m].topics[t].done=!r.ms[m].topics[t].done;
+  setRoad(r);
+}
+
+function renderRoad(){
+  const r=getRoad();
+  if(!r){ el('road').innerHTML=''; return; }
+  let total=0, done=0;
+  r.ms.forEach(m=>m.topics.forEach(t=>{ total++; if(t.done) done++; }));
+  const pct=total?Math.round(done/total*100):0;
+  el('road').innerHTML=
+    `<h4>${r.title} (${done}/${total})</h4>
+     <div class="bar"><div style="width:${pct}%"></div></div>` +
+    r.ms.map((m,i)=>
+      `<div class="ms">${m.name}</div>` +
+      m.topics.map((t,j)=>
+        `<div class="topic ${t.done?'done':''}">
+          <input type="checkbox" ${t.done?'checked':''} onchange="toggleTopic(${i},${j})">
+          <span>${t.text}</span>
+        </div>`).join('')
+    ).join('');
+}
+renderRoad();
+function go(p){
+  ['timer','today','road','sess'].forEach(k=>{
+    el('p-'+k).className = 'page' + (k===p?' show':'');
+    el('n-'+k).className = k===p ? 'on' : '';
+  });
+   }
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  renderLog(); show();
+</script>
+</body>
+</html>
