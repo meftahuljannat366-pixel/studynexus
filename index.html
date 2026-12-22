@@ -5,23 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StudyNexus</title>
 <style>
-  body { font-family: sans-serif; background:#f6f3ee; margin:0; padding:20px; padding-bottom:80px; color:#111; }
+  body { font-family:sans-serif; background:#f6f3ee; margin:0; padding:20px 20px 80px; color:#111; }
   h1 { font-size:22px; }
   .tabs button { padding:8px 12px; border:0; background:none; font-size:15px; }
   .tabs button.on { border-bottom:2px solid #c0392b; font-weight:bold; }
-  #time { font-size:72px; font-weight:bold; margin:30px 0; font-family:monospace; }
+  #time { font-size:72px; font-weight:bold; margin:30px 0 10px; font-family:monospace; }
   .btn { background:#c0392b; color:#fff; border:0; padding:12px 20px; border-radius:6px; font-size:16px; }
   .btn.g { background:#ddd; color:#111; }
   #log div { padding:6px 0; border-bottom:1px solid #ddd; font-size:14px; }
   .task { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid #ddd; }
-  .task.done span { text-decoration:line-through; color:#888; }
+  .task.done span, .topic.done span { text-decoration:line-through; color:#888; }
   .task span { flex:1; }
   .task button { border:0; background:none; font-size:18px; color:#c0392b; }
   #tin { padding:10px; border:1px solid #ccc; border-radius:6px; font-size:16px; width:60%; }
   textarea { width:100%; height:120px; padding:10px; border:1px solid #ccc; border-radius:6px; font-size:14px; box-sizing:border-box; }
   .ms { margin-top:14px; font-weight:bold; }
   .topic { display:flex; align-items:center; gap:10px; padding:6px 0; }
-  .topic.done span { text-decoration:line-through; color:#888; }
   .bar { height:8px; background:#ddd; border-radius:4px; margin:8px 0; }
   .bar div { height:8px; background:#c0392b; border-radius:4px; }
   .page { display:none; }
@@ -29,13 +28,13 @@
   .nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff; border-top:1px solid #ddd; }
   .nav button { flex:1; padding:14px 0; border:0; background:none; font-size:15px; }
   .nav button.on { color:#c0392b; font-weight:bold; border-top:2px solid #c0392b; }
-  .set input { width:70px; padding:8px; font-size:16px; }
+  .hint { font-size:13px; color:#888; margin:0 0 16px; }
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c0392b">
 </head>
 <body>
-<h1>StudyNexus</h1>
+<h1>StudyNexus <small style="font-size:12px;color:#888">v5</small></h1>
 
 <div class="page show" id="p-timer">
   <div class="tabs">
@@ -43,16 +42,11 @@
     <button id="t-pomo" onclick="setMode('pomo')">Pomodoro</button>
     <button id="t-cont" onclick="setMode('cont')">Continuous</button>
   </div>
-  <div id="time">25:00</div>
+  <div id="time" onclick="editTime()">25:00</div>
+  <div class="hint">সংখ্যায় ট্যাপ করে সময় বদলান</div>
   <button class="btn" id="start" onclick="toggle()">Start</button>
   <button class="btn g" onclick="add5()">+5 min</button>
   <button class="btn g" onclick="resetT()">Reset</button>
-
-  <div class="set" style="margin-top:24px">
-    <p>Focus (মিনিট): <input id="fm" type="number" min="1"></p>
-    <p>Break (মিনিট): <input id="bm" type="number" min="1"></p>
-    <button class="btn g" onclick="saveTimes()">Save</button>
-  </div>
 </div>
 
 <div class="page" id="p-today">
@@ -72,6 +66,10 @@
 <div class="page" id="p-sess">
   <h3>Sessions</h3>
   <div id="log"></div>
+  <h3>Backup</h3>
+  <button class="btn" onclick="backup()">Backup নামান</button>
+  <button class="btn g" onclick="el('file').click()">Restore</button>
+  <input id="file" type="file" style="display:none" onchange="restore(this)">
 </div>
 
 <div class="nav">
@@ -81,27 +79,34 @@
   <button id="n-sess" onclick="go('sess')">Sessions</button>
 </div>
 
+<div id="dlg" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:9;align-items:center;justify-content:center">
+  <div style="background:#fff;padding:20px;border-radius:10px;width:80%;max-width:300px">
+    <p>কত মিনিট?</p>
+    <input id="te" type="number" min="1" style="width:100%;font-size:28px;padding:8px;box-sizing:border-box">
+    <p><button class="btn" onclick="applyTime()">OK</button> <button class="btn g" onclick="closeDlg()">Cancel</button></p>
+  </div>
+</div>
+
 <script>
 const el=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const load=(k,d)=>JSON.parse(localStorage.getItem(k)||d);
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 
-/* ---------- Timer ---------- */
-let FOCUS=(+localStorage.getItem('fm')||25)*60;
-let BREAK=(+localStorage.getItem('bm')||5)*60;
+/* Timer */
+const FOCUS=(+localStorage.getItem('fm')||25)*60;
+const BREAK=(+localStorage.getItem('bm')||5)*60;
 let mode='focus', total=FOCUS, left=total, elapsed=0, timer=null, onBreak=false;
 
-function fmt(s){const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');}
-function show(){ el('time').textContent = mode==='cont' ? fmt(elapsed) : fmt(left); }
-
+function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
+function show(){ el('time').textContent=fmt(mode==='cont'?elapsed:left); }
+function fresh(){ onBreak=false; total=FOCUS; left=total; elapsed=0; show(); }
 function setMode(m){
-  stop(); mode=m; onBreak=false;
-  ['focus','pomo','cont'].forEach(k=>el('t-'+k).className='');
-  el('t-'+m).className='on';
-  total=FOCUS; left=total; elapsed=0; show();
+  stop(); mode=m;
+  ['focus','pomo','cont'].forEach(k=>el('t-'+k).className=k===m?'on':'');
+  fresh();
 }
-
 function toggle(){ timer ? finish() : begin(); }
-
 function begin(){
   el('start').textContent='Stop';
   timer=setInterval(()=>{
@@ -110,66 +115,58 @@ function begin(){
     show();
   },1000);
 }
-
 function stop(){ clearInterval(timer); timer=null; el('start').textContent='Start'; }
-
 function finish(done){
   stop();
   if(!onBreak && elapsed>=60) saveSession(elapsed);
+  if(done && navigator.vibrate) navigator.vibrate(300);
   if(done && mode==='pomo'){
     onBreak=!onBreak;
-    total = onBreak ? BREAK : FOCUS;
-    left=total; elapsed=0; show();
-    if(navigator.vibrate) navigator.vibrate(300);
-    alert(onBreak ? 'বিরতি শুরু' : 'আবার পড়া শুরু');
+    total=onBreak?BREAK:FOCUS; left=total; elapsed=0; show();
+    alert(onBreak?'বিরতি শুরু':'আবার পড়া শুরু');
     begin();
     return;
   }
-  if(done){ if(navigator.vibrate) navigator.vibrate(300); alert('সেশন শেষ!'); }
-  onBreak=false; total=FOCUS; left=total; elapsed=0; show();
+  if(done) alert('সেশন শেষ!');
+  fresh();
 }
-
 function add5(){ left+=300; total+=300; show(); }
-function resetT(){ stop(); onBreak=false; total=FOCUS; left=total; elapsed=0; show(); }
-
-function saveTimes(){
-  const f=parseInt(el('fm').value), b=parseInt(el('bm').value);
-  if(!(f>0)||!(b>0)){ alert('সঠিক সংখ্যা দিন'); return; }
-  localStorage.setItem('fm',f);
-  localStorage.setItem('bm',b);
-  FOCUS=f*60; BREAK=b*60;
-  setMode(mode);
+function resetT(){ stop(); fresh(); }
+function editTime(){
+  if(timer || mode==='cont') return;
+  el('te').value=Math.round(left/60);
+  el('dlg').style.display='flex';
+}
+function closeDlg(){ el('dlg').style.display='none'; }
+function applyTime(){
+  const v=parseInt(el('te').value);
+  if(v>0){ total=v*60; left=total; elapsed=0; show(); }
+  closeDlg();
 }
 
-/* ---------- Sessions ---------- */
+/* Sessions */
 function saveSession(sec){
-  const list=JSON.parse(localStorage.getItem('sessions')||'[]');
+  const list=load('sessions','[]');
   list.unshift({mode, sec, at:new Date().toLocaleString()});
-  localStorage.setItem('sessions',JSON.stringify(list));
+  save('sessions',list);
   renderLog();
 }
-
 function renderLog(){
-  const list=JSON.parse(localStorage.getItem('sessions')||'[]');
-  el('log').innerHTML=list.slice(0,30).map(s=>
+  el('log').innerHTML=load('sessions','[]').slice(0,30).map(s=>
     `<div>${esc(s.at)} · ${esc(s.mode)} · ${Math.floor(s.sec/60)} মিনিট ${s.sec%60} সেকেন্ড</div>`).join('');
 }
 
-/* ---------- Tasks ---------- */
-function getTasks(){ return JSON.parse(localStorage.getItem('tasks')||'[]'); }
-function setTasks(l){ localStorage.setItem('tasks',JSON.stringify(l)); renderTasks(); }
-
+/* Tasks */
+const getTasks=()=>load('tasks','[]');
+function setTasks(l){ save('tasks',l); renderTasks(); }
 function addTask(){
   const v=el('tin').value.trim();
   if(!v) return;
-  const l=getTasks();
-  l.push({id:Date.now(), text:v, done:false});
   el('tin').value='';
-  setTasks(l);
+  setTasks([...getTasks(),{id:Date.now(), text:v, done:false}]);
 }
 function toggleTask(id){ setTasks(getTasks().map(t=>t.id===id?{...t,done:!t.done}:t)); }
 function delTask(id){ setTasks(getTasks().filter(t=>t.id!==id)); }
-
 function renderTasks(){
   el('tasks').innerHTML=getTasks().map(t=>
     `<div class="task ${t.done?'done':''}">
@@ -179,14 +176,10 @@ function renderTasks(){
     </div>`).join('');
 }
 
-/* ---------- Roadmap ---------- */
-function getRoad(){ return JSON.parse(localStorage.getItem('road')||'null'); }
-function setRoad(r){ localStorage.setItem('road',JSON.stringify(r)); renderRoad(); }
-
+/* Roadmap */
 function buildRoadmap(){
-  const lines=el('md').value.split('\n');
   const r={title:'Roadmap', ms:[]};
-  lines.forEach(l=>{
+  el('md').value.split('\n').forEach(l=>{
     l=l.trim();
     if(l.startsWith('## ')) r.ms.push({name:l.slice(3), topics:[]});
     else if(l.startsWith('# ')) r.title=l.slice(2);
@@ -194,23 +187,20 @@ function buildRoadmap(){
   });
   if(!r.ms.length){ alert('কোনো milestone পাওয়া যায়নি'); return; }
   el('md').value='';
-  setRoad(r);
+  save('road',r); renderRoad();
 }
-
 function toggleTopic(m,t){
-  const r=getRoad();
+  const r=load('road','null');
   r.ms[m].topics[t].done=!r.ms[m].topics[t].done;
-  setRoad(r);
+  save('road',r); renderRoad();
 }
-
 function renderRoad(){
-  const r=getRoad();
+  const r=load('road','null');
   if(!r){ el('road').innerHTML=''; return; }
-  let total=0, done=0;
-  r.ms.forEach(m=>m.topics.forEach(t=>{ total++; if(t.done) done++; }));
-  const pct=total?Math.round(done/total*100):0;
+  const all=r.ms.flatMap(m=>m.topics), dn=all.filter(t=>t.done).length;
+  const pct=all.length?Math.round(dn/all.length*100):0;
   el('road').innerHTML=
-    `<h4>${esc(r.title)} (${done}/${total})</h4>
+    `<h4>${esc(r.title)} (${dn}/${all.length})</h4>
      <div class="bar"><div style="width:${pct}%"></div></div>` +
     r.ms.map((m,i)=>
       `<div class="ms">${esc(m.name)}</div>` +
@@ -222,20 +212,160 @@ function renderRoad(){
     ).join('');
 }
 
-/* ---------- Pages ---------- */
+/* Backup */
+const KEYS=['fm','bm','sessions','tasks','road'];
+function backup(){
+  const data={app:'StudyNexus'};
+  KEYS.forEach(k=>{ const v=localStorage.getItem(k); if(v!==null) data[k]=v; });
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='studynexus-'+new Date().toISOString().slice(0,10)+'.json';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function restore(input){
+  const f=input.files[0];
+  if(!f) return;
+  input.value='';
+  let d;
+  try{
+    d=JSON.parse(await f.text());
+    if(d.app!=='StudyNexus') throw 0;
+    KEYS.forEach(k=>{ if(k in d) JSON.parse(d[k]); });
+  }catch(e){ alert('এটা সঠিক backup ফাইল নয়'); return; }
+  if(!confirm('এখনকার ডেটা মুছে backup-এর ডেটা বসবে। ঠিক আছে?')) return;
+  KEYS.forEach(k=>{ k in d ? localStorage.setItem(k,d[k]) : localStorage.removeItem(k); });
+  location.reload();
+}
+
+/* Pages */
 function go(p){
   ['timer','today','road','sess'].forEach(k=>{
-    el('p-'+k).className = 'page' + (k===p?' show':'');
-    el('n-'+k).className = k===p ? 'on' : '';
+    el('p-'+k).className='page'+(k===p?' show':'');
+    el('n-'+k).className=k===p?'on':'';
   });
 }
 
-/* ---------- Start ---------- */
-el('fm').value=FOCUS/60;
-el('bm').value=BREAK/60;
 renderLog(); renderTasks(); renderRoad(); show();
-
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
+  <script>
+/* ---------- Analytics ---------- */
+el('p-sess').insertAdjacentHTML('afterbegin','<div id="stats"></div>');
+
+function saveSession(sec){
+  const list=load('sessions','[]');
+  list.unshift({mode, sec, at:new Date().toLocaleString(), ts:Date.now()});
+  save('sessions',list);
+  renderLog();
+  renderStats();
+}
+
+function renderStats(){
+  const list=load('sessions','[]');
+  const days=[];
+  for(let i=6;i>=0;i--){
+    const d=new Date();
+    d.setDate(d.getDate()-i);
+    const key=d.toDateString();
+    const sec=list
+      .filter(s=>new Date(s.ts||s.at).toDateString()===key)
+      .reduce((a,s)=>a+s.sec,0);
+    days.push({name:d.toLocaleDateString('bn-BD',{weekday:'short'}), min:Math.floor(sec/60)});
+  }
+  const max=Math.max(1,...days.map(d=>d.min));
+  const week=days.reduce((a,d)=>a+d.min,0);
+  el('stats').innerHTML=
+    `<h3>Analytics</h3>
+     <p>আজ: <b>${days[6].min}</b> মিনিট<br>গত ৭ দিন: <b>${week}</b> মিনিট</p>
+     <div style="display:flex;align-items:flex-end;gap:6px;height:150px">`+
+    days.map(d=>
+      `<div style="flex:1;text-align:center;font-size:12px">
+        ${d.min}
+        <div style="background:#c0392b;height:${d.min/max*100}px"></div>
+        ${d.name}
+      </div>`).join('')+
+    `</div>`;
+}
+
+renderStats();
+  </script>
+  
+  <script>
+/* Continuous সেশন দিন অনুযায়ী একসাথে */
+function renderLog(){
+  const rows=[], days={};
+  load('sessions','[]').forEach(s=>{
+    if(s.mode!=='cont'){ rows.push({...s, count:1}); return; }
+    const d=new Date(s.ts||s.at);
+    const key=isNaN(d) ? s.at.split(',')[0] : d.toDateString();
+    if(days[key]){
+      days[key].sec+=s.sec;
+      days[key].count++;
+    }else{
+      days[key]={...s, count:1};
+      rows.push(days[key]);
+    }
+  });
+  el('log').innerHTML=rows.slice(0,30).map(s=>
+    `<div>${esc(s.at)} · ${esc(s.mode)} · ${Math.floor(s.sec/60)} মিনিট ${s.sec%60} সেকেন্ড`+
+    (s.count>1 ? ` (${s.count} বার)` : '')+
+    `</div>`).join('');
+}
+renderLog();
+  </script>
+  <script>
+/* Tab-এর নাম Analytics */
+el('n-sess').textContent='Analytics';
+
+/* Sessions তালিকা Start বাটনের নিচে */
+el('log').previousElementSibling.remove();
+el('p-timer').insertAdjacentHTML('beforeend','<h3 style="margin-top:28px">Sessions</h3>');
+el('p-timer').appendChild(el('log'));
+  </script>
+  <script>
+/* ---------- Notes ---------- */
+document.querySelector('.nav').insertAdjacentHTML('beforebegin',`
+<div class="page" id="p-note">
+  <h3>Notes</h3>
+  <textarea id="note" placeholder="নোট লিখুন"></textarea>
+  <button class="btn" onclick="addNote()">Save</button>
+  <div id="notes"></div>
+</div>`);
+
+el('n-sess').insertAdjacentHTML('beforebegin',
+  '<button id="n-note" onclick="go(\'note\')">Notes</button>');
+
+function go(p){
+  ['timer','today','road','note','sess'].forEach(k=>{
+    el('p-'+k).className='page'+(k===p?' show':'');
+    el('n-'+k).className=k===p?'on':'';
+  });
+}
+
+function addNote(){
+  const v=el('note').value.trim();
+  if(!v) return;
+  save('notes',[{id:Date.now(), text:v},...load('notes','[]')]);
+  el('note').value='';
+  renderNotes();
+}
+
+function delNote(id){
+  if(!confirm('নোটটা মুছবেন?')) return;
+  save('notes',load('notes','[]').filter(n=>n.id!==id));
+  renderNotes();
+}
+
+function renderNotes(){
+  el('notes').innerHTML=load('notes','[]').map(n=>
+    `<div class="task">
+      <span style="white-space:pre-wrap">${esc(n.text)}</span>
+      <button onclick="delNote(${n.id})">✕</button>
+    </div>`).join('');
+}
+
+KEYS.push('notes'); /* Backup-এ নোটও থাকবে */
+renderNotes();
+  </script>
 </body>
 </html>
