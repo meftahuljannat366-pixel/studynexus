@@ -367,5 +367,43 @@ function renderNotes(){
 KEYS.push('notes'); /* Backup-এ নোটও থাকবে */
 renderNotes();
   </script>
+<script>
+/* স্ক্রিন বন্ধ থাকলেও সঠিক সময় */
+let last=0;
+
+function sync(){
+  let d=Math.floor((Date.now()-last)/1000);
+  last+=d*1000;
+  if(mode!=='cont'){
+    d=Math.min(d,left);
+    left-=d;
+  }
+  elapsed+=d;
+}
+
+function tick(){
+  if(!timer) return;
+  sync();
+  if(mode!=='cont' && left<=0){ finish(true); return; }
+  show();
+}
+
+function begin(){
+  el('start').textContent='Stop';
+  last=Date.now();
+  timer=setInterval(tick,1000);
+}
+
+function stop(){
+  if(timer) sync();
+  clearInterval(timer);
+  timer=null;
+  el('start').textContent='Start';
+}
+
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden) tick();
+});
+</script>
 </body>
 </html>
