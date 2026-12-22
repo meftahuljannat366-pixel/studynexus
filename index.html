@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="bn">
 <head>
@@ -6,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StudyNexus</title>
 <style>
-  body { font-family: sans-serif; background:#f6f3ee; margin:0; padding:20px; color:#111; }
+  body { font-family: sans-serif; background:#f6f3ee; margin:0; padding:20px; padding-bottom:80px; color:#111; }
   h1 { font-size:22px; }
   .tabs button { padding:8px 12px; border:0; background:none; font-size:15px; }
   .tabs button.on { border-bottom:2px solid #c0392b; font-weight:bold; }
@@ -30,43 +29,49 @@
   .nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff; border-top:1px solid #ddd; }
   .nav button { flex:1; padding:14px 0; border:0; background:none; font-size:15px; }
   .nav button.on { color:#c0392b; font-weight:bold; border-top:2px solid #c0392b; }
-  body { padding-bottom:70px; }
+  .set input { width:70px; padding:8px; font-size:16px; }
 </style>
-  <link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c0392b">
 </head>
 <body>
 <h1>StudyNexus</h1>
 
 <div class="page show" id="p-timer">
-<div class="tabs">
-  <button id="t-focus" class="on" onclick="setMode('focus')">Focus</button>
-  <button id="t-pomo" onclick="setMode('pomo')">Pomodoro</button>
-  <button id="t-cont" onclick="setMode('cont')">Continuous</button>
-</div>
-<div id="time">25:00</div>
-<button class="btn" id="start" onclick="toggle()">Start</button>
-<button class="btn g" onclick="add5()">+5 min</button>
-<button class="btn g" onclick="resetT()">Reset</button>
+  <div class="tabs">
+    <button id="t-focus" class="on" onclick="setMode('focus')">Focus</button>
+    <button id="t-pomo" onclick="setMode('pomo')">Pomodoro</button>
+    <button id="t-cont" onclick="setMode('cont')">Continuous</button>
+  </div>
+  <div id="time">25:00</div>
+  <button class="btn" id="start" onclick="toggle()">Start</button>
+  <button class="btn g" onclick="add5()">+5 min</button>
+  <button class="btn g" onclick="resetT()">Reset</button>
+
+  <div class="set" style="margin-top:24px">
+    <p>Focus (মিনিট): <input id="fm" type="number" min="1"></p>
+    <p>Break (মিনিট): <input id="bm" type="number" min="1"></p>
+    <button class="btn g" onclick="saveTimes()">Save</button>
+  </div>
 </div>
 
 <div class="page" id="p-today">
   <h3>Today's Plan</h3>
-<input id="tin" placeholder="নতুন টাস্ক লিখুন">
-<button class="btn" onclick="addTask()">Add</button>
-<div id="tasks"></div>
+  <input id="tin" placeholder="নতুন টাস্ক লিখুন">
+  <button class="btn" onclick="addTask()">Add</button>
+  <div id="tasks"></div>
 </div>
 
 <div class="page" id="p-road">
-<h3>Roadmap</h3>
-<textarea id="md" placeholder="এখানে Markdown রোডম্যাপ পেস্ট করুন"></textarea>
-<button class="btn" onclick="buildRoadmap()">Build</button>
-<div id="road"></div>
+  <h3>Roadmap</h3>
+  <textarea id="md" placeholder="এখানে Markdown রোডম্যাপ পেস্ট করুন"></textarea>
+  <button class="btn" onclick="buildRoadmap()">Build</button>
+  <div id="road"></div>
 </div>
 
 <div class="page" id="p-sess">
-<h3>Sessions</h3>
-<div id="log"></div>
+  <h3>Sessions</h3>
+  <div id="log"></div>
 </div>
 
 <div class="nav">
@@ -77,18 +82,22 @@
 </div>
 
 <script>
-let mode='focus', total=25*60, left=total, elapsed=0, timer=null;
 const el=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- Timer ---------- */
+let FOCUS=(+localStorage.getItem('fm')||25)*60;
+let BREAK=(+localStorage.getItem('bm')||5)*60;
+let mode='focus', total=FOCUS, left=total, elapsed=0, timer=null, onBreak=false;
 
 function fmt(s){const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');}
-function show(){el('time').textContent = mode==='cont' ? fmt(elapsed) : fmt(left);}
+function show(){ el('time').textContent = mode==='cont' ? fmt(elapsed) : fmt(left); }
 
 function setMode(m){
-  stop(); mode=m;
+  stop(); mode=m; onBreak=false;
   ['focus','pomo','cont'].forEach(k=>el('t-'+k).className='');
-  el('t-'+(m==='focus'?'focus':m==='pomo'?'pomo':'cont')).className='on';
-  total = m==='pomo' ? 25*60 : 25*60;
-  left=total; elapsed=0; show();
+  el('t-'+m).className='on';
+  total=FOCUS; left=total; elapsed=0; show();
 }
 
 function toggle(){ timer ? finish() : begin(); }
@@ -106,14 +115,33 @@ function stop(){ clearInterval(timer); timer=null; el('start').textContent='Star
 
 function finish(done){
   stop();
-  if(elapsed>=60) saveSession(elapsed);
-  if(done) alert('সেশন শেষ!');
-  left=total; elapsed=0; show();
+  if(!onBreak && elapsed>=60) saveSession(elapsed);
+  if(done && mode==='pomo'){
+    onBreak=!onBreak;
+    total = onBreak ? BREAK : FOCUS;
+    left=total; elapsed=0; show();
+    if(navigator.vibrate) navigator.vibrate(300);
+    alert(onBreak ? 'বিরতি শুরু' : 'আবার পড়া শুরু');
+    begin();
+    return;
+  }
+  if(done){ if(navigator.vibrate) navigator.vibrate(300); alert('সেশন শেষ!'); }
+  onBreak=false; total=FOCUS; left=total; elapsed=0; show();
 }
 
 function add5(){ left+=300; total+=300; show(); }
-function resetT(){ stop(); left=total; elapsed=0; show(); }
+function resetT(){ stop(); onBreak=false; total=FOCUS; left=total; elapsed=0; show(); }
 
+function saveTimes(){
+  const f=parseInt(el('fm').value), b=parseInt(el('bm').value);
+  if(!(f>0)||!(b>0)){ alert('সঠিক সংখ্যা দিন'); return; }
+  localStorage.setItem('fm',f);
+  localStorage.setItem('bm',b);
+  FOCUS=f*60; BREAK=b*60;
+  setMode(mode);
+}
+
+/* ---------- Sessions ---------- */
 function saveSession(sec){
   const list=JSON.parse(localStorage.getItem('sessions')||'[]');
   list.unshift({mode, sec, at:new Date().toLocaleString()});
@@ -123,9 +151,11 @@ function saveSession(sec){
 
 function renderLog(){
   const list=JSON.parse(localStorage.getItem('sessions')||'[]');
-  el('log').innerHTML=list.slice(0,20).map(s=>
-    `<div>${s.at} · ${s.mode} · ${Math.floor(s.sec/60)} মিনিট ${s.sec%60} সেকেন্ড</div>`).join('');
+  el('log').innerHTML=list.slice(0,30).map(s=>
+    `<div>${esc(s.at)} · ${esc(s.mode)} · ${Math.floor(s.sec/60)} মিনিট ${s.sec%60} সেকেন্ড</div>`).join('');
 }
+
+/* ---------- Tasks ---------- */
 function getTasks(){ return JSON.parse(localStorage.getItem('tasks')||'[]'); }
 function setTasks(l){ localStorage.setItem('tasks',JSON.stringify(l)); renderTasks(); }
 
@@ -137,25 +167,20 @@ function addTask(){
   el('tin').value='';
   setTasks(l);
 }
-
-function toggleTask(id){
-  setTasks(getTasks().map(t=>t.id===id?{...t,done:!t.done}:t));
-}
-
-function delTask(id){
-  setTasks(getTasks().filter(t=>t.id!==id));
-}
+function toggleTask(id){ setTasks(getTasks().map(t=>t.id===id?{...t,done:!t.done}:t)); }
+function delTask(id){ setTasks(getTasks().filter(t=>t.id!==id)); }
 
 function renderTasks(){
   el('tasks').innerHTML=getTasks().map(t=>
     `<div class="task ${t.done?'done':''}">
       <input type="checkbox" ${t.done?'checked':''} onchange="toggleTask(${t.id})">
-      <span>${t.text}</span>
+      <span>${esc(t.text)}</span>
       <button onclick="delTask(${t.id})">✕</button>
     </div>`).join('');
 }
-renderTasks();
- function getRoad(){ return JSON.parse(localStorage.getItem('road')||'null'); }
+
+/* ---------- Roadmap ---------- */
+function getRoad(){ return JSON.parse(localStorage.getItem('road')||'null'); }
 function setRoad(r){ localStorage.setItem('road',JSON.stringify(r)); renderRoad(); }
 
 function buildRoadmap(){
@@ -185,26 +210,32 @@ function renderRoad(){
   r.ms.forEach(m=>m.topics.forEach(t=>{ total++; if(t.done) done++; }));
   const pct=total?Math.round(done/total*100):0;
   el('road').innerHTML=
-    `<h4>${r.title} (${done}/${total})</h4>
+    `<h4>${esc(r.title)} (${done}/${total})</h4>
      <div class="bar"><div style="width:${pct}%"></div></div>` +
     r.ms.map((m,i)=>
-      `<div class="ms">${m.name}</div>` +
+      `<div class="ms">${esc(m.name)}</div>` +
       m.topics.map((t,j)=>
         `<div class="topic ${t.done?'done':''}">
           <input type="checkbox" ${t.done?'checked':''} onchange="toggleTopic(${i},${j})">
-          <span>${t.text}</span>
+          <span>${esc(t.text)}</span>
         </div>`).join('')
     ).join('');
 }
-renderRoad();
+
+/* ---------- Pages ---------- */
 function go(p){
   ['timer','today','road','sess'].forEach(k=>{
     el('p-'+k).className = 'page' + (k===p?' show':'');
     el('n-'+k).className = k===p ? 'on' : '';
   });
-   }
-  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-  renderLog(); show();
+}
+
+/* ---------- Start ---------- */
+el('fm').value=FOCUS/60;
+el('bm').value=BREAK/60;
+renderLog(); renderTasks(); renderRoad(); show();
+
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
